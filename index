@@ -1,0 +1,412 @@
+這是我想要重新編輯的目前 canvas 應用程式代碼：
+
+```html type=html
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>長青 AI 智能教練 - 行動優化版</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --primary: #22c55e;
+            --accent: #ffb703;
+            --text: #f8fafc;
+        }
+
+        body { 
+            font-family: "Microsoft JhengHei", sans-serif; 
+            background: var(--bg-color); 
+            color: var(--text); 
+            margin: 0; 
+            display: flex; 
+            flex-direction: column;
+            height: 100vh; 
+            overflow: hidden; 
+        }
+
+        /* 頂部/左側資訊欄：自動切換水平或垂直 */
+        #sidebar { 
+            width: 100%; 
+            background: var(--card-bg); 
+            padding: 15px; 
+            display: flex; 
+            flex-direction: row; 
+            gap: 15px;
+            box-sizing: border-box;
+            border-bottom: 3px solid #334155;
+            z-index: 20;
+        }
+
+        .score-board { 
+            background: #334155; 
+            padding: 10px 20px; 
+            border-radius: 12px; 
+            text-align: center; 
+            border: 2px solid var(--accent);
+            min-width: 100px;
+        }
+        .total-score { font-size: 2rem; color: var(--accent); font-weight: bold; }
+        
+        #goal-list { 
+            flex-grow: 1; 
+            display: flex; 
+            overflow-x: auto; 
+            white-space: nowrap; 
+            gap: 10px;
+            align-items: center;
+        }
+        .goal-item { 
+            padding: 8px 15px; 
+            border-radius: 20px; 
+            background: #475569; 
+            font-size: 0.9rem; 
+            flex-shrink: 0;
+        }
+        .goal-item.active { background: var(--primary); transform: scale(1.05); }
+        .goal-item.done { opacity: 0.4; border: 1px solid var(--primary); }
+
+        /* 主畫面 */
+        #main { 
+            flex: 1; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            position: relative; 
+            background: #000;
+        }
+        canvas { 
+            transform: scaleX(-1); 
+            max-width: 100%; 
+            max-height: 100%; 
+            object-fit: contain;
+        }
+        video { display: none; }
+
+        /* UI 覆蓋層 */
+        .info-panel { 
+            position: absolute; 
+            top: 20px; 
+            width: 100%; 
+            text-align: center; 
+            z-index: 10;
+            pointer-events: none;
+        }
+        .big-instruction { 
+            font-size: 1.8rem; 
+            color: #fff; 
+            font-weight: bold; 
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            background: rgba(0,0,0,0.4);
+            display: inline-block;
+            padding: 5px 20px;
+            border-radius: 30px;
+        }
+        
+        .timer-circle { 
+            display: none; width: 100px; height: 100px; border-radius: 50%; 
+            border: 8px solid var(--primary); align-items: center; justify-content: center;
+            font-size: 3rem; background: rgba(0,0,0,0.7); margin: 15px auto;
+            color: var(--primary); font-weight: bold;
+        }
+
+        #feedback { font-size: 1.4rem; color: #fbbf24; text-shadow: 1px 1px 2px #000; }
+
+        .start-overlay { 
+            position: absolute; inset: 0; 
+            background: rgba(15, 23, 42, 0.98); 
+            z-index: 100; 
+            display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; 
+            padding: 20px; text-align: center;
+        }
+        .btn-start { 
+            padding: 20px 40px; font-size: 1.8rem; 
+            background: var(--primary); color: white; 
+            border: none; border-radius: 50px; cursor: pointer; 
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+
+        /* 平板以上尺寸的調整 */
+        @media (min-width: 768px) {
+            body { flex-direction: row; }
+            #sidebar { width: 280px; height: 100vh; flex-direction: column; border-bottom: none; border-right: 3px solid #334155; }
+            #goal-list { flex-direction: column; overflow-y: auto; overflow-x: hidden; white-space: normal; }
+            .goal-item { width: 90%; white-space: normal; }
+            .big-instruction { font-size: 2.5rem; }
+            .timer-circle { width: 120px; height: 120px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <div class="score-board">
+            <div style="font-size: 0.9rem;">今日得分</div>
+            <div id="totalScore" class="total-score">0</div>
+        </div>
+        <div id="goal-list"></div>
+    </div>
+
+    <div id="main">
+        <div id="startScreen" class="start-overlay">
+            <h1 style="font-size: 2.5rem;">👵 長青運動助手 👴</h1>
+            <p style="font-size: 1.2rem; color: #94a3b8; max-width: 400px;">讓我們開始 8 個簡單動作，每個維持 10 秒，加油！</p>
+            <button class="btn-start" onclick="initApp()">開始運動</button>
+        </div>
+
+        <div class="info-panel">
+            <div id="instruction" class="big-instruction">準備中...</div>
+            <div id="timerCircle" class="timer-circle">10</div>
+            <div id="feedback" style="margin-top: 10px; font-weight: bold;"></div>
+        </div>
+
+        <canvas id="output_canvas"></canvas>
+        <video id="input_video" playsinline></video>
+    </div>
+
+<script>
+    // 保持 8 個動作 (刪除 7, 8)
+    const goals = [
+        { name: "右手向上伸直", id: "r_up" },
+        { name: "左手向上伸直", id: "l_up" },
+        { name: "雙手平舉如大樹", id: "both_side" },
+        { name: "右手摸左肩", id: "r_to_l" },
+        { name: "左手摸右肩", id: "l_to_r" },
+        { name: "雙手合十", id: "namaste" },
+        { name: "雙手放在頭上", id: "both_head" },
+        { name: "深呼吸結束", id: "finish" }
+    ];
+
+    let currentGoalIdx = 0;
+    let totalScore = 0;
+    let isCounting = false;
+    let countdownValue = 10;
+    let timer = null;
+    let stabilityBonus = 0;
+    let particles = [];
+    let showFireworks = false;
+
+    function speak(text) {
+        window.speechSynthesis.cancel();
+        const msg = new SpeechSynthesisUtterance(text);
+        msg.lang = 'zh-HK';
+        msg.rate = 0.9;
+        window.speechSynthesis.speak(msg);
+    }
+
+    function renderGoals() {
+        const list = document.getElementById('goal-list');
+        list.innerHTML = goals.map((g, i) => `
+            <div class="goal-item ${i === currentGoalIdx ? 'active' : ''} ${i < currentGoalIdx ? 'done' : ''}">
+                ${i+1}. ${g.name}
+            </div>
+        `).join('');
+        // 手機版自動捲動到當前目標
+        const activeItem = list.querySelector('.active');
+        if (activeItem) activeItem.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+
+    function startTimer() {
+        if (isCounting) return;
+        isCounting = true;
+        countdownValue = 10;
+        stabilityBonus = 0;
+        
+        document.getElementById('timerCircle').style.display = 'flex';
+        document.getElementById('feedback').innerText = "維持住，做得好！";
+        speak("動作正確，請維持十秒。");
+
+        timer = setInterval(() => {
+            countdownValue--;
+            document.getElementById('timerCircle').innerText = countdownValue;
+            stabilityBonus += 10;
+
+            if (countdownValue === 5) speak("還有五秒，加油！");
+            if (countdownValue <= 3 && countdownValue > 0) speak(countdownValue.toString());
+
+            if (countdownValue <= 0) {
+                clearInterval(timer);
+                finishAction();
+            }
+        }, 1000);
+    }
+
+    function playCelebrationMusic() {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const notes = [523.25, 659.25, 783.99, 1046.50];
+            let time = audioCtx.currentTime;
+            const endTime = time + 20;
+            let i = 0;
+            while (time < endTime) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(notes[i % notes.length], time);
+                gain.gain.setValueAtTime(0.1, time);
+                gain.gain.exponentialRampToValueAtTime(0.001, time + 0.4);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(time); osc.stop(time + 0.5);
+                time += 0.5; i++;
+            }
+        } catch(e) { console.log("Audio not supported"); }
+    }
+
+    function finishAction() {
+        isCounting = false;
+        document.getElementById('timerCircle').style.display = 'none';
+        
+        totalScore += stabilityBonus;
+        document.getElementById('totalScore').innerText = totalScore;
+        document.getElementById('feedback').innerText = "";
+        
+        speak(`這組動作獲得${stabilityBonus}分。`);
+
+        if (currentGoalIdx < goals.length - 1) {
+            currentGoalIdx++;
+            renderGoals();
+            document.getElementById('instruction').innerText = goals[currentGoalIdx].name;
+            setTimeout(() => speak("下一個動作：" + goals[currentGoalIdx].name), 1500);
+        } else {
+            document.getElementById('instruction').innerText = "🎉 運動完成！ 🎉";
+            speak("恭喜你完成所有運動，你今天表現真棒！");
+            showFireworks = true;
+            playCelebrationMusic();
+            setTimeout(() => { showFireworks = false; }, 20000);
+        }
+    }
+
+    function createParticles() {
+        if (particles.length > 80) return;
+        particles.push({
+            x: Math.random() * canvasElement.width,
+            y: canvasElement.height,
+            vx: Math.random() * 6 - 3,
+            vy: -Math.random() * 12 - 7,
+            color: `hsl(${Math.random() * 360}, 100%, 60%)`,
+            size: Math.random() * 10 + 5
+        });
+    }
+
+    function drawFireworks() {
+        canvasCtx.globalAlpha = 0.8;
+        particles.forEach((p, index) => {
+            p.x += p.vx; p.y += p.vy; p.vy += 0.25;
+            canvasCtx.fillStyle = p.color;
+            canvasCtx.fillRect(p.x, p.y, p.size, p.size);
+            if (p.y > canvasElement.height) particles.splice(index, 1);
+        });
+        canvasCtx.globalAlpha = 1.0;
+        createParticles();
+    }
+
+    function checkPose(landmarks) {
+        if (isCounting || showFireworks) return;
+
+        const rWrist = landmarks[16], rShoulder = landmarks[12];
+        const lWrist = landmarks[15], lShoulder = landmarks[11];
+        const nose = landmarks[0];
+        
+        const goal = goals[currentGoalIdx].id;
+        let isCorrect = false;
+
+        switch(goal) {
+            case "r_up": if (rWrist.y < rShoulder.y - 0.2) isCorrect = true; break;
+            case "l_up": if (lWrist.y < lShoulder.y - 0.2) isCorrect = true; break;
+            case "both_side": if (rWrist.y < rShoulder.y + 0.1 && lWrist.y < lShoulder.y + 0.1 && Math.abs(rWrist.x - lWrist.x) > 0.5) isCorrect = true; break;
+            case "r_to_l": if (Math.abs(rWrist.x - lShoulder.x) < 0.15) isCorrect = true; break;
+            case "l_to_r": if (Math.abs(lWrist.x - rShoulder.x) < 0.15) isCorrect = true; break;
+            case "namaste": if (Math.abs(rWrist.x - lWrist.x) < 0.12 && rWrist.y < rShoulder.y) isCorrect = true; break;
+            case "both_head": if (rWrist.y < nose.y && lWrist.y < nose.y) isCorrect = true; break;
+            case "finish": if (rWrist.y > rShoulder.y && lWrist.y > lShoulder.y) isCorrect = true; break;
+        }
+
+        if (isCorrect) startTimer();
+    }
+
+    const videoElement = document.getElementById('input_video');
+    const canvasElement = document.getElementById('output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+
+    const pose = new Pose({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+
+    pose.setOptions({ modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    pose.onResults((results) => {
+        if (!results.poseLandmarks) return;
+        
+        canvasCtx.save();
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+        
+        drawConnectors(canvasCtx, results.poseLandmarks, POSE_CONNECTIONS, {color: '#22c55e', lineWidth: 4});
+        drawLandmarks(canvasCtx, results.poseLandmarks, {color: '#fbbf24', lineWidth: 1, radius: 3});
+        
+        if (showFireworks) drawFireworks();
+        checkPose(results.poseLandmarks);
+        canvasCtx.restore();
+    });
+
+    async function initApp() {
+        document.getElementById('startScreen').style.display = 'none';
+
+        // --- 修正 #1: 確保語音引擎準備就緒 ---
+        // 嘗試在正式說話前"預熱"語音引擎，增加首次語音成功率
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.getVoices();
+        }
+
+        renderGoals();
+        document.getElementById('instruction').innerText = goals[0].name;
+        // 稍微延遲第一次語音，給予語音引擎更多準備時間
+        setTimeout(() => {
+            speak("你好，我是你的 AI 教練。請看清單，第一個動作：" + goals[0].name);
+        }, 500);
+
+        // --- 修正 #2: 新增明確的鏡頭權限請求 ---
+        try {
+            // 使用标准的 navigator.mediaDevices.getUserMedia API 來請求鏡頭權限
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: 640, height: 480 },
+                audio: false // 我們不需要音訊
+            });
+            // 如果使用者同意，將獲取到的影像串流指派給 video 元素
+            videoElement.srcObject = stream;
+        } catch (error) {
+            // 如果使用者拒絕或發生錯誤，顯示提示訊息
+            console.error("無法存取鏡頭:", error);
+            document.getElementById('instruction').innerText = "無法啟動鏡頭";
+            document.getElementById('feedback').innerText = "請允許瀏覽器使用鏡頭並重新整理頁面。";
+            speak("無法啟動鏡頭，請檢查設定。");
+            return; // 中斷後續程序
+        }
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                // 確保 video 元素有足夠的數據來設定寬高
+                if (videoElement.readyState < 2) {
+                    return;
+                }
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+                await pose.send({ image: videoElement });
+            },
+            // 寬高設定已在 getUserMedia 中完成，這裡可以省略
+            // width: 640, height: 480
+        });
+        camera.start();
+    }
+</script>
+</body>
+</html>
+```
